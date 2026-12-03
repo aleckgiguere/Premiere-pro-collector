@@ -1,0 +1,6 @@
+{
+  "name": "Audit & Collecteur Premiere Pro",
+  "description": "Outil de vérification et de rapatriement des médias Premiere Pro avant archivage pour serveurs QNAP / NAS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

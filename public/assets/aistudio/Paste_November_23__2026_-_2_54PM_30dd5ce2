@@ -1,0 +1,484 @@
+Windows PowerShell 5.1
+Copyright (C) Microsoft Corporation. Tous droits réservés.
+
+PS C:\WINDOWS\system32> C:\Users\Aleck\Downloads\collecte_medias_powershell.ps1
+C:\Users\Aleck\Downloads\collecte_medias_powershell.ps1 : Impossible de charger le fichier
+C:\Users\Aleck\Downloads\collecte_medias_powershell.ps1, car l’exécution de scripts est désactivée sur ce système.
+Pour plus d’informations, consultez about_Execution_Policies à l’adresse
+https://go.microsoft.com/fwlink/?LinkID=135170.
+Au caractère Ligne:1 : 1
++ C:\Users\Aleck\Downloads\collecte_medias_powershell.ps1
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : Erreur de sécurité : (:) [], PSSecurityException
+    + FullyQualifiedErrorId : UnauthorizedAccess
+PS C:\WINDOWS\system32> # =========================================================================
+PS C:\WINDOWS\system32> # SCRIPT POWERSHELL DE COLLECTE PHYSIQUE - PREMIERE PRO MEDIA COLLECTOR
+PS C:\WINDOWS\system32> # =========================================================================
+PS C:\WINDOWS\system32> [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+PS C:\WINDOWS\system32> $OutputEncoding = [System.Text.Encoding]::UTF8
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> $InitialRoot = "P:\03_BANQUE_ARCHIVES\220215_179-104_CASCADES_100_CONCENTRE"
+PS C:\WINDOWS\system32> $ProjectName = Split-Path $InitialRoot -Leaf
+PS C:\WINDOWS\system32> $ProjectRoot = $InitialRoot
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> # 1. Validation de l'emplacement du projet actif
+PS C:\WINDOWS\system32> $possibleRoots = @(
+>>     $InitialRoot,
+>>     "P:\01_PROD\$ProjectName",
+>>     "P:\02_PROJETS_FINIS\$ProjectName",
+>>     "P:\02_PROJETS_FINI\$ProjectName",
+>>     "P:\$ProjectName"
+>> )
+PS C:\WINDOWS\system32> foreach ($r in $possibleRoots) {
+>>     if (Test-Path -LiteralPath $r) {
+>>         $ProjectRoot = $r
+>>         break
+>>     }
+>> }
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> Write-Host "=================================================================" -ForegroundColor Cyan
+=================================================================
+PS C:\WINDOWS\system32> Write-Host " 🚀 PREMIERE PRO MEDIA COLLECTOR - RAPATRIEMENT PHYSIQUE" -ForegroundColor Cyan
+ 🚀 PREMIERE PRO MEDIA COLLECTOR - RAPATRIEMENT PHYSIQUE
+PS C:\WINDOWS\system32> Write-Host "=================================================================" -ForegroundColor Cyan
+=================================================================
+PS C:\WINDOWS\system32> Write-Host "📁 PROJET ACTIF : $ProjectRoot" -ForegroundColor Green
+📁 PROJET ACTIF : P:\03_BANQUE_ARCHIVES\220215_179-104_CASCADES_100_CONCENTRE
+PS C:\WINDOWS\system32> $CollecteDir = Join-Path $ProjectRoot "MEDIAS\COLLECT"
+PS C:\WINDOWS\system32> Write-Host "🎯 DOSSIER DEST : $CollecteDir" -ForegroundColor Yellow
+🎯 DOSSIER DEST : P:\03_BANQUE_ARCHIVES\220215_179-104_CASCADES_100_CONCENTRE\MEDIAS\COLLECT
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> if (-not (Test-Path -LiteralPath $CollecteDir)) {
+>>     New-Item -ItemType Directory -Path $CollecteDir -Force | Out-Null
+>> }
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> # 2. Découverte dynamique de tous les lecteurs et partages réseau
+PS C:\WINDOWS\system32> $Global:AllRoots = [System.Collections.Generic.List[string]]::new()
+PS C:\WINDOWS\system32> (Get-PSDrive -PSProvider FileSystem) | ForEach-Object {
+>>     $r = $_.Root.TrimEnd("\")
+>>     if ($r -and -not $Global:AllRoots.Contains($r)) { $Global:AllRoots.Add($r) }
+>> }
+PS C:\WINDOWS\system32> if (-not $Global:AllRoots.Contains("P:")) { $Global:AllRoots.Insert(0, "P:") }
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> # Découverte du partage UNC (ex: \\192.168.6.10\Production)
+PS C:\WINDOWS\system32> try {
+>>     $disks = Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue
+>>     if (-not $disks) { $disks = Get-WmiObject Win32_LogicalDisk -ErrorAction SilentlyContinue }
+>>     foreach ($d in $disks) {
+>>         if ($d.ProviderName) {
+>>             $u = $d.ProviderName.TrimEnd("\")
+>>             if (-not $Global:AllRoots.Contains($u)) { $Global:AllRoots.Add($u) }
+>>         }
+>>     }
+>> } catch {}
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> # 3. Découverte dynamique des répertoires de Production et d'Archives sur P: et sur tous les lecteurs
+PS C:\WINDOWS\system32> $Global:ProdFolders = [System.Collections.Generic.List[string]]::new()
+PS C:\WINDOWS\system32> $Global:ArchiveFolders = [System.Collections.Generic.List[string]]::new()
+PS C:\WINDOWS\system32> $Global:SfxDirs = [System.Collections.Generic.List[string]]::new()
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> foreach ($baseRoot in $Global:AllRoots) {
+>>     $candsProd = @(
+>>         (Join-Path $baseRoot "01_PROD"),
+>>         (Join-Path $baseRoot "PROD"),
+>>         (Join-Path $baseRoot "01_PRODUCTION"),
+>>         $baseRoot
+>>     )
+>>     foreach ($cp in $candsProd) {
+>>         if ((Test-Path -LiteralPath $cp) -and -not $Global:ProdFolders.Contains($cp)) {
+>>             $Global:ProdFolders.Add($cp)
+>>         }
+>>     }
+>>
+>>     $candsArchive = @(
+>>         (Join-Path $baseRoot "02_PROJETS_FINIS"),
+>>         (Join-Path $baseRoot "02_PROJETS_FINI"),
+>>         (Join-Path $baseRoot "02_PROJET_FINI"),
+>>         (Join-Path $baseRoot "PROJETS_FINIS"),
+>>         (Join-Path $baseRoot "PROJETS_FINI"),
+>>         (Join-Path $baseRoot "ARCHIVES"),
+>>         (Join-Path $baseRoot "02_ARCHIVES")
+>>     )
+>>     foreach ($ca in $candsArchive) {
+>>         if ((Test-Path -LiteralPath $ca) -and -not $Global:ArchiveFolders.Contains($ca)) {
+>>             $Global:ArchiveFolders.Add($ca)
+>>         }
+>>     }
+>>
+>>     $candsSfx = @(
+>>         (Join-Path $baseRoot "01_PROD\LIBRAIRIE_PROD\BANQUE_SFXs"),
+>>         (Join-Path $baseRoot "01_PROD\LIBRAIRIE_PROD\BANQUE_SFX"),
+>>         (Join-Path $baseRoot "01_PROD\LIBRAIRIE_PROD\SFX"),
+>>         (Join-Path $baseRoot "01_PROD\LIBRAIRIE_PROD"),
+>>         (Join-Path $baseRoot "LIBRAIRIE_PROD\BANQUE_SFXs"),
+>>         (Join-Path $baseRoot "LIBRAIRIE_PROD\BANQUE_SFX"),
+>>         (Join-Path $baseRoot "LIBRAIRIE_PROD\SFX"),
+>>         (Join-Path $baseRoot "LIBRAIRIE_PROD"),
+>>         (Join-Path $baseRoot "BANQUE_SFXs"),
+>>         (Join-Path $baseRoot "BANQUE_SFX"),
+>>         (Join-Path $baseRoot "SFX")
+>>     )
+>>     foreach ($cs in $candsSfx) {
+>>         if ((Test-Path -LiteralPath $cs) -and -not $Global:SfxDirs.Contains($cs)) {
+>>             $Global:SfxDirs.Add($cs)
+>>         }
+>>     }
+>> }
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> # 4. Cache d'emplacements des projets externes
+PS C:\WINDOWS\system32> $Global:ProjectDirCache = @{}
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> function Find-ProjectFolder {
+>>     param([string]$ProjectIdentifier)
+>>     if (-not $ProjectIdentifier) { return $null }
+>>     if ($Global:ProjectDirCache.ContainsKey($ProjectIdentifier)) {
+>>         return $Global:ProjectDirCache[$ProjectIdentifier]
+>>     }
+>>
+>>     # A. Test direct dans tous les dossiers Prod et Archives
+>>     foreach ($root in ($Global:ProdFolders + $Global:ArchiveFolders)) {
+>>         $p = Join-Path $root $ProjectIdentifier
+>>         if (Test-Path -LiteralPath $p) {
+>>             $Global:ProjectDirCache[$ProjectIdentifier] = $p
+>>             return $p
+>>         }
+>>         # Sous-dossiers par années (ex: 2023, 2024, 23, 24...)
+>>         if ($ProjectIdentifier -match "^(\d{2})") {
+>>             $y1 = "20" + $matches[1]
+>>             $y2 = $matches[1]
+>>             foreach ($y in @($y1, $y2)) {
+>>                 $py = Join-Path (Join-Path $root $y) $ProjectIdentifier
+>>                 if (Test-Path -LiteralPath $py) {
+>>                     $Global:ProjectDirCache[$ProjectIdentifier] = $py
+>>                     return $py
+>>                 }
+>>             }
+>>         }
+>>     }
+>>
+>>     # B. Recherche par préfixe / code de date (ex: 230927 ou 260617)
+>>     $code = ($ProjectIdentifier -split "_")[0]
+>>     if ($code -and $code.Length -ge 5) {
+>>         foreach ($root in ($Global:ArchiveFolders + $Global:ProdFolders)) {
+>>             try {
+>>                 $subDirs = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue
+>>                 foreach ($sd in $subDirs) {
+>>                     if ($sd.Name -like "*$code*") {
+>>                         $Global:ProjectDirCache[$ProjectIdentifier] = $sd.FullName
+>>                         return $sd.FullName
+>>                     }
+>>                     # Examiner les sous-dossiers immédiats (ex: 2023\*230927*)
+>>                     $inner = Get-ChildItem -LiteralPath $sd.FullName -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*$code*" } | Select-Object -First 1
+>>                     if ($inner) {
+>>                         $Global:ProjectDirCache[$ProjectIdentifier] = $inner.FullName
+>>                         return $inner.FullName
+>>                     }
+>>                 }
+>>             } catch {}
+>>         }
+>>     }
+>>
+>>     return $null
+>> }
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> # 5. Moteur de résolution universelle multi-niveaux
+PS C:\WINDOWS\system32> function Resolve-MediaSourcePath {
+>>     param(
+>>         [string]$Path,
+>>         [string]$FileName,
+>>         [string]$Root
+>>     )
+>>
+>>     # A. Test direct du chemin d'origine
+>>     if (Test-Path -LiteralPath $Path) { return $Path }
+>>
+>>     # B. Si chemin relatif sans lettre de lecteur
+>>     if ($Root -and -not ([System.IO.Path]::IsPathRooted($Path))) {
+>>         $rel = Join-Path $Root $Path
+>>         if (Test-Path -LiteralPath $rel) { return $rel }
+>>     }
+>>
+>>     # C. Nettoyage de la lettre de lecteur (Z:, C:, E:, etc.) ou UNC
+>>     $cleanSub = $Path -replace "^[a-zA-Z]:", ""
+>>     $cleanSub = $cleanSub -replace "^\\\\[^\\]+\\[^\\]+", ""
+>>     $normSub = $cleanSub.TrimStart("\").TrimStart("/")
+>>
+>>     # D. Test avec substitution de lecteur (P:, UNC, etc.)
+>>     foreach ($baseRoot in $Global:AllRoots) {
+>>         $c1 = Join-Path $baseRoot $normSub
+>>         if (Test-Path -LiteralPath $c1) { return $c1 }
+>>
+>>         # Alternance 01_PROD <-> 02_PROJETS_FINIS / 02_PROJETS_FINI
+>>         if ($normSub -like "*01_PROD*") {
+>>             foreach ($archName in @("02_PROJETS_FINIS", "02_PROJETS_FINI")) {
+>>                 $alt = $normSub -replace "01_PROD", $archName
+>>                 $cAlt = Join-Path $baseRoot $alt
+>>                 if (Test-Path -LiteralPath $cAlt) { return $cAlt }
+>>             }
+>>         }
+>>         if ($normSub -like "*02_PROJET*") {
+>>             $altProd = $normSub -replace "02_PROJETS_FINIS", "01_PROD" -replace "02_PROJETS_FINI", "01_PROD"
+>>             $cAltProd = Join-Path $baseRoot $altProd
+>>             if (Test-Path -LiteralPath $cAltProd) { return $cAltProd }
+>>         }
+>>
+>>         # Insertion de 01_PROD ou 02_PROJETS_FINIS si non préfixé (ex: Z:\230927_... ou Z:\LIBRAIRIE_PROD\...)
+>>         if (-not ($normSub.StartsWith("01_PROD") -or $normSub.StartsWith("02_PROJET"))) {
+>>             $cProd = Join-Path $baseRoot "01_PROD\$normSub"
+>>             if (Test-Path -LiteralPath $cProd) { return $cProd }
+>>
+>>             foreach ($archName in @("02_PROJETS_FINIS", "02_PROJETS_FINI")) {
+>>                 $cArch = Join-Path $baseRoot "$archName\$normSub"
+>>                 if (Test-Path -LiteralPath $cArch) { return $cArch }
+>>
+>>                 if ($normSub -match "^(\d{2})") {
+>>                     $year = "20" + $matches[1]
+>>                     $cYear = Join-Path $baseRoot "$archName\$year\$normSub"
+>>                     if (Test-Path -LiteralPath $cYear) { return $cYear }
+>>                 }
+>>             }
+>>         }
+>>     }
+>>
+>>     # E. Résolution via le dossier du projet externe (ex: 230927_... ou 260617_...)
+>>     if ($Path -match "(\d{6}_[^\\/]+)") {
+>>         $projNameToken = $matches[1]
+>>         $projDir = Find-ProjectFolder -ProjectIdentifier $projNameToken
+>>         if ($projDir) {
+>>             # 1. Vérification avec le chemin relatif après le nom du projet
+>>             $idx = $Path.IndexOf($projNameToken)
+>>             if ($idx -ge 0) {
+>>                 $relAfter = $Path.Substring($idx + $projNameToken.Length).TrimStart("\").TrimStart("/")
+>>                 $candRel = Join-Path $projDir $relAfter
+>>                 if (Test-Path -LiteralPath $candRel) { return $candRel }
+>>
+>>                 # Variantes structurelles courantes : 01_RUSHES <-> RUSHES, 02_AUDIO <-> AUDIO
+>>                 $var1 = $relAfter -replace "MEDIAS\\RUSHES", "MEDIAS\01_RUSHES" -replace "MEDIAS\\AUDIO", "MEDIAS\02_AUDIO"
+>>                 $cVar1 = Join-Path $projDir $var1
+>>                 if (Test-Path -LiteralPath $cVar1) { return $cVar1 }
+>>
+>>                 $var2 = $relAfter -replace "MEDIAS\\01_RUSHES", "MEDIAS\RUSHES" -replace "MEDIAS\\02_AUDIO", "MEDIAS\AUDIO"
+>>                 $cVar2 = Join-Path $projDir $var2
+>>                 if (Test-Path -LiteralPath $cVar2) { return $cVar2 }
+>>             }
+>>
+>>             # 2. RECHERCHE CIBLÉE PAR NOM DE FICHIER / DOSSIER DANS LE PROJET SOURCE
+>>             if ($FileName) {
+>>                 try {
+>>                     $foundItem = Get-ChildItem -LiteralPath $projDir -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $FileName } | Select-Object -First 1
+>>                     if ($foundItem) { return $foundItem.FullName }
+>>                 } catch {}
+>>             }
+>>         }
+>>     }
+>>
+>>     # F. Résolution des bruitages et librairies sonores (SFX / BANQUE_SFXs / Artlist)
+>>     if ($normSub -match "(?:LIBRAIRIE|SFX|BANQUE|Artlist)" -or ($FileName -and $FileName -match "^(?:Artlist|AMB|SFX)")) {
+>>         $sfxPerms = @(
+>>             ($normSub -replace "\\SFX\\", "\BANQUE_SFXs\"),
+>>             ($normSub -replace "\\SFX\\", "\BANQUE_SFX\"),
+>>             ($normSub -replace "LIBRAIRIE_PROD\\SFX", "01_PROD\LIBRAIRIE_PROD\BANQUE_SFXs"),
+>>             ($normSub -replace "LIBRAIRIE_PROD\\SFX", "LIBRAIRIE_PROD\BANQUE_SFXs"),
+>>             ("01_PROD\" + $normSub)
+>>         )
+>>         foreach ($sp in $sfxPerms) {
+>>             foreach ($baseRoot in $Global:AllRoots) {
+>>                 $cand = Join-Path $baseRoot $sp
+>>                 if (Test-Path -LiteralPath $cand) { return $cand }
+>>             }
+>>         }
+>>
+>>         # Recherche par nom de fichier dans les répertoires SFX découverts
+>>         if ($FileName) {
+>>             foreach ($sDir in $Global:SfxDirs) {
+>>                 try {
+>>                     $foundSfx = Get-ChildItem -LiteralPath $sDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $FileName } | Select-Object -First 1
+>>                     if ($foundSfx) { return $foundSfx.FullName }
+>>                 } catch {}
+>>             }
+>>         }
+>>     }
+>>
+>>     # G. Recherche dans le projet actif ($ProjectRoot)
+>>     if ($Root -and $FileName) {
+>>         $candidateDirs = @(
+>>             $Root,
+>>             (Join-Path $Root "MEDIAS"),
+>>             (Join-Path $Root "MEDIAS\01_RUSHES"),
+>>             (Join-Path $Root "MEDIAS\RUSHES"),
+>>             (Join-Path $Root "MEDIAS\02_AUDIO"),
+>>             (Join-Path $Root "MEDIAS\AUDIO"),
+>>             (Join-Path $Root "MEDIAS\03_EXPORTS"),
+>>             (Join-Path $Root "DESARCHIVAGE"),
+>>             (Join-Path $Root "PACKAGING")
+>>         )
+>>         foreach ($cDir in $candidateDirs) {
+>>             $cFile = Join-Path $cDir $FileName
+>>             if (Test-Path -LiteralPath $cFile) { return $cFile }
+>>         }
+>>         try {
+>>             $localFound = Get-ChildItem -LiteralPath $Root -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $FileName } | Select-Object -First 1
+>>             if ($localFound) { return $localFound.FullName }
+>>         } catch {}
+>>     }
+>>
+>>     return $null
+>> }
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> # 6. Exécution de la copie / déplacement
+PS C:\WINDOWS\system32> function Process-MediaItem {
+>>     param(
+>>         [string]$SrcPath,
+>>         [string]$FileName,
+>>         [int]$Index,
+>>         [int]$Total
+>>     )
+>>
+>>     Write-Host "[$Index/$Total] Traitement de $FileName..." -ForegroundColor White
+>>     $ResolvedPath = Resolve-MediaSourcePath -Path $SrcPath -FileName $FileName -Root $ProjectRoot
+>>
+>>     if ($ResolvedPath) {
+>>         if ($ResolvedPath -ne $SrcPath) {
+>>             Write-Host "    🔍 Trouvé : $ResolvedPath" -ForegroundColor Cyan
+>>         }
+>>         try {
+>>             $dest = Join-Path $CollecteDir $FileName
+>>
+>>             # 1. Vérifier si l'élément existe déjà dans COLLECT avec la même taille
+>>             $srcItem = Get-Item -LiteralPath $ResolvedPath -ErrorAction SilentlyContinue
+>>             if (-not $srcItem.PSIsContainer -and (Test-Path -LiteralPath $dest)) {
+>>                 $destItem = Get-Item -LiteralPath $dest -ErrorAction SilentlyContinue
+>>                 if ($destItem -and $srcItem.Length -eq $destItem.Length) {
+>>                     $szMB = [Math]::Round($srcItem.Length / 1MB, 1)
+>>                     Write-Host "    ⚡ STATUS : DÉJÀ PRÉSENT DANS COLLECT ($szMB Mo) - Copie évitée." -ForegroundColor Yellow
+>>                     $script:SuccessCount++
+>>                     $script:AlreadyCount++
+>>                     Write-Host ""
+>>                     return
+>>                 }
+>>             }
+>>
+>>             # 2. Si c'est un dossier / carte caméra (ex: B1, C1, XDROOT)
+>>             if ($srcItem.PSIsContainer) {
+>>                 if (-not (Test-Path -LiteralPath $dest)) {
+>>                     New-Item -ItemType Directory -Path $dest -Force | Out-Null
+>>                 }
+>>                 Get-ChildItem -LiteralPath $ResolvedPath -Force | ForEach-Object {
+>>                     Copy-Item -LiteralPath $_.FullName -Destination $dest -Recurse -Force -ErrorAction Stop
+>>                 }
+>>             } else {
+>>                 $destDir = Split-Path -Parent $dest
+>>                 if (-not (Test-Path -LiteralPath $destDir)) {
+>>                     New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+>>                 }
+>>                 Copy-Item -LiteralPath $ResolvedPath -Destination $dest -Force -ErrorAction Stop
+>>             }
+>>             Write-Host "    ✅ STATUS : SUCCÈS - Copie réussie dans COLLECT." -ForegroundColor Green
+>>             $script:SuccessCount++
+>>         } catch {
+>>             Write-Host "    ❌ STATUS : ÉCHEC - $($_.Exception.Message)" -ForegroundColor Red
+>>             $script:FailCount++
+>>         }
+>>     } else {
+>>         Write-Host "    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !" -ForegroundColor Red
+>>         Write-Host "       Chemin d'origine recherché : $SrcPath" -ForegroundColor Gray
+>>         $script:FailCount++
+>>     }
+>>     Write-Host ""
+>> }
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> $SuccessCount = 0
+PS C:\WINDOWS\system32> $AlreadyCount = 0
+PS C:\WINDOWS\system32> $FailCount = 0
+PS C:\WINDOWS\system32> $TotalCount = 14
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'F:\Video_Footage\St_MARYS\Proxies\C7955_Proxy.mov' -FileName 'C7955_Proxy.mov' -Index 1 -Total 14
+[1/14] Traitement de C7955_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : F:\Video_Footage\St_MARYS\Proxies\C7955_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'F:\Video_Footage\St_MARYS\Proxies\C7972_Proxy.mov' -FileName 'C7972_Proxy.mov' -Index 2 -Total 14
+[2/14] Traitement de C7972_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : F:\Video_Footage\St_MARYS\Proxies\C7972_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'F:\Video_Footage\St_MARYS\Proxies\C7969_Proxy.mov' -FileName 'C7969_Proxy.mov' -Index 3 -Total 14
+[3/14] Traitement de C7969_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : F:\Video_Footage\St_MARYS\Proxies\C7969_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'F:\Video_Footage\Vaughan\Proxies\C8427_Proxy.mov' -FileName 'C8427_Proxy.mov' -Index 4 -Total 14
+[4/14] Traitement de C8427_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : F:\Video_Footage\Vaughan\Proxies\C8427_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\St_MARYS\Proxies\C7955_Proxy.mov' -FileName 'C7955_Proxy.mov' -Index 5 -Total 14
+[5/14] Traitement de C7955_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\St_MARYS\Proxies\C7955_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\St_MARYS\C7955.MP4' -FileName 'C7955.MP4' -Index 6 -Total 14
+[6/14] Traitement de C7955.MP4...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\St_MARYS\C7955.MP4
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\St_MARYS\Proxies\C7972_Proxy.mov' -FileName 'C7972_Proxy.mov' -Index 7 -Total 14
+[7/14] Traitement de C7972_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\St_MARYS\Proxies\C7972_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\St_MARYS\C7972.MP4' -FileName 'C7972.MP4' -Index 8 -Total 14
+[8/14] Traitement de C7972.MP4...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\St_MARYS\C7972.MP4
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\St_MARYS\Proxies\C7969_Proxy.mov' -FileName 'C7969_Proxy.mov' -Index 9 -Total 14
+[9/14] Traitement de C7969_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\St_MARYS\Proxies\C7969_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\St_MARYS\C7969.MP4' -FileName 'C7969.MP4' -Index 10 -Total 14
+[10/14] Traitement de C7969.MP4...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\St_MARYS\C7969.MP4
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\Vaughan\Proxies\C8427_Proxy.mov' -FileName 'C8427_Proxy.mov' -Index 11 -Total 14
+[11/14] Traitement de C8427_Proxy.mov...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\Vaughan\Proxies\C8427_Proxy.mov
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\Vaughan\C8427.MP4' -FileName 'C8427.MP4' -Index 12 -Total 14
+[12/14] Traitement de C8427.MP4...
+    ❌ STATUS : INTROUVABLE SUR LE SERVEUR / DISQUE !
+       Chemin d'origine recherché : Y:\Video_Footage\Vaughan\C8427.MP4
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\CEC - Piscataway\Cascades-containerboard-packaging-plant-Piscataway-2019.mp4' -FileName 'Cascades-containerboard-packaging-plant-Piscataway-2019.mp4' -Index 13 -Total 14
+[13/14] Traitement de Cascades-containerboard-packaging-plant-Piscataway-2019.mp4...
+    🔍 Trouvé : P:\03_BANQUE_ARCHIVES\220215_179-104_CASCADES_100_CONCENTRE\MEDIAS\CEC - Piscataway\Cascades-containerboard-packaging-plant-Piscataway-2019.mp4
+    ⚡ STATUS : DÉJÀ PRÉSENT DANS COLLECT (903.4 Mo) - Copie évitée.
+
+PS C:\WINDOWS\system32> Process-MediaItem -SrcPath 'Y:\Video_Footage\CEC_BEAR_ISLAND\Cascades - Bear Island_February 2022\Drone (34)\400_9018.MOV' -FileName '400_9018.MOV' -Index 14 -Total 14
+[14/14] Traitement de 400_9018.MOV...
+    🔍 Trouvé : P:\03_BANQUE_ARCHIVES\220215_179-104_CASCADES_100_CONCENTRE\MEDIAS\CEC_BEAR_ISLAND\Cascades - Bear Island_February 2022\Drone (34)\400_9018.MOV
+    ⚡ STATUS : DÉJÀ PRÉSENT DANS COLLECT (5584.7 Mo) - Copie évitée.
+
+PS C:\WINDOWS\system32>
+PS C:\WINDOWS\system32> Write-Host "=================================================================" -ForegroundColor Cyan
+=================================================================
+PS C:\WINDOWS\system32> if ($FailCount -eq 0) {
+>>     Write-Host "✅ COLLECTE PHYSIQUE TERMINÉE AVEC SUCCÈS !" -ForegroundColor Green
+>> } elseif ($SuccessCount -gt 0) {
+>>     Write-Host "⚠️ COLLECTE TERMINÉE AVEC AVERTISSEMENTS / ÉCHECS !" -ForegroundColor Yellow
+>> } else {
+>>     Write-Host "❌ ÉCHEC DE LA COLLECTE PHYSIQUE (Aucun fichier n'a été copié)" -ForegroundColor Red
+>> }
+⚠️ COLLECTE TERMINÉE AVEC AVERTISSEMENTS / ÉCHECS !
+PS C:\WINDOWS\system32> Write-Host "Total : $TotalCount | Réussis : $SuccessCount (dont déjà présents : $AlreadyCount) | Échecs : $FailCount" -ForegroundColor Cyan
+Total : 14 | Réussis : 2 (dont déjà présents : 2) | Échecs : 12
+PS C:\WINDOWS\system32> Write-Host "Dossier destination : $CollecteDir" -ForegroundColor Cyan
+Dossier destination : P:\03_BANQUE_ARCHIVES\220215_179-104_CASCADES_100_CONCENTRE\MEDIAS\COLLECT
+PS C:\WINDOWS\system32> Write-Host "=================================================================" -ForegroundColor Cyan
+=================================================================
+PS C:\WINDOWS\system32> Write-Host ""
+
+PS C:\WINDOWS\system32> Read-Host "Appuyez sur Entrée pour fermer cette fenêtre..."
